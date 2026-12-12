@@ -72,7 +72,7 @@ def test_evaluate_and_report(feature_frame, trained_models, tmp_path):
     res = evaluate(feature_frame, trained_models)
     assert set(res) == {"test1", "test2"}
     for phase, t in res.items():
-        assert list(t.index) == ["rule", "iforest", "lgbm"]
+        assert list(t.index) == ["rule", "iforest", "lgbm", "ensemble"]
         assert {"precision_at_k", "ceiling", "device_precision_at_k", "pr_auc"} <= set(t.columns)
         assert (t.precision_at_k <= t.ceiling + 1e-12).all()
     assert "recall_card_testing" in res["test2"].columns and "recall_card_testing" not in res["test1"].columns

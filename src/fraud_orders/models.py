@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 from sklearn.ensemble import IsolationForest
 
-MODEL_NAMES = ("rule", "iforest", "lgbm")
+MODEL_NAMES = ("rule", "iforest", "lgbm", "ensemble")
 
 
 class RuleModel:
@@ -76,6 +76,25 @@ class LGBMModel:
 
     def score(self, X: pd.DataFrame) -> np.ndarray:
         return self.model.predict_proba(X[self.columns])[:, 1]
+
+
+class EnsembleModel:
+    def __init__(self, components: dict[str, object]):
+        self.components = components
+        self.reference: dict[str, np.ndarray] = {}
+
+    def fit(self, X: pd.DataFrame) -> "EnsembleModel":
+        self.reference = {name: np.sort(m.score(X)) for name, m in self.components.items()}
+        return self
+
+    def percentiles(self, X: pd.DataFrame) -> dict[str, np.ndarray]:
+        return {
+            name: np.searchsorted(self.reference[name], m.score(X), side="right") / len(self.reference[name])
+            for name, m in self.components.items()
+        }
+
+    def score(self, X: pd.DataFrame) -> np.ndarray:
+        return np.max(np.vstack(list(self.percentiles(X).values())), axis=0)
 
 
 def save_models(models: dict[str, object], dir: Path) -> None:

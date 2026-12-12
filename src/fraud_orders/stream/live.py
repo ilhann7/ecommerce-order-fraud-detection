@@ -15,8 +15,9 @@ def flatten_scores(df: pd.DataFrame) -> pd.DataFrame:
 def live_summary(scores: pd.DataFrame, k: int = 10) -> tuple[pd.DataFrame, pd.DataFrame]:
     d = flatten_scores(scores)
     d["day"] = d.ts.dt.strftime("%Y-%m-%d")
+    models = [m for m in MODEL_NAMES if m in d.columns]
     caught, scen = {}, {"total": d.groupby("scenario").size()}
-    for m in MODEL_NAMES:
+    for m in models:
         ranked = d.sort_values(["day", m, "order_id"], ascending=[True, False, True], kind="stable")
         top = ranked[ranked.groupby("day").cumcount() < k]
         caught[m] = top.groupby("day").is_fraud.sum()
@@ -24,4 +25,4 @@ def live_summary(scores: pd.DataFrame, k: int = 10) -> tuple[pd.DataFrame, pd.Da
     caught_df = pd.DataFrame(caught).fillna(0).astype(int)
     scen_df = pd.DataFrame(scen).fillna(0).astype(int)
     scen_df = scen_df.loc[[s for s in scen_df.index if s != "normal"]]
-    return caught_df, scen_df[["total", *MODEL_NAMES]]
+    return caught_df, scen_df[["total", *models]]

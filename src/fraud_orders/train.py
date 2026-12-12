@@ -4,17 +4,20 @@ from pathlib import Path
 import pandas as pd
 
 from fraud_orders.features import FEATURES
-from fraud_orders.models import IForestModel, LGBMModel, RuleModel, save_models
+from fraud_orders.models import EnsembleModel, IForestModel, LGBMModel, RuleModel, save_models
 
 
 def train_all(features: pd.DataFrame, random_state: int = 0) -> dict[str, object]:
     train = features[features.period == "train"]
     val = features[features.period == "val"]
     X = train[FEATURES]
+    iforest = IForestModel(random_state=random_state).fit(X)
+    lgbm = LGBMModel(random_state=random_state).fit(X, train.is_fraud, val[FEATURES], val.is_fraud)
     return {
         "rule": RuleModel(),
-        "iforest": IForestModel(random_state=random_state).fit(X),
-        "lgbm": LGBMModel(random_state=random_state).fit(X, train.is_fraud, val[FEATURES], val.is_fraud),
+        "iforest": iforest,
+        "lgbm": lgbm,
+        "ensemble": EnsembleModel({"lgbm": lgbm, "iforest": iforest}).fit(X),
     }
 
 

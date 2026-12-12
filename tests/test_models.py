@@ -3,7 +3,7 @@ import pandas as pd
 from sklearn.metrics import average_precision_score
 
 from fraud_orders.features import FEATURES
-from fraud_orders.models import IForestModel, LGBMModel, RuleModel, load_models, save_models
+from fraud_orders.models import EnsembleModel, IForestModel, LGBMModel, RuleModel, load_models, save_models
 from fraud_orders.train import main, train_all
 
 
@@ -60,7 +60,7 @@ def test_train_ignores_test_labels(feature_frame):
 def test_save_load_roundtrip(tmp_path, trained_models, feature_frame):
     save_models(trained_models, tmp_path)
     m2 = load_models(tmp_path)
-    assert set(m2) == {"rule", "iforest", "lgbm"}
+    assert set(m2) == {"rule", "iforest", "lgbm", "ensemble"}
     for k in trained_models:
         np.testing.assert_allclose(trained_models[k].score(feature_frame[FEATURES]),
                                    m2[k].score(feature_frame[FEATURES]))
@@ -70,4 +70,31 @@ def test_cli(tmp_path, feature_frame):
     src = tmp_path / "features.parquet"
     feature_frame.to_parquet(src, index=False)
     main(["--features", str(src), "--out", str(tmp_path / "models")])
-    assert set(load_models(tmp_path / "models")) == {"rule", "iforest", "lgbm"}
+    assert set(load_models(tmp_path / "models")) == {"rule", "iforest", "lgbm", "ensemble"}
+
+
+class Stub:
+    def __init__(self, sign):
+        self.sign = sign
+
+    def score(self, X):
+        return self.sign * X["amount"].to_numpy(dtype=float)
+
+
+def test_ensemble_max_of_train_percentiles():
+    X_train = frame(amount=np.arange(1, 101, dtype=float))
+    m = EnsembleModel({"a": Stub(1), "b": Stub(-1)}).fit(X_train)
+    s = m.score(frame(amount=[100.0, 1.0, 50.0, 1000.0]))
+    np.testing.assert_allclose(s, [1.0, 1.0, 0.51, 1.0])
+
+
+def test_train_all_ensemble_combines_lgbm_and_iforest(trained_models, feature_frame):
+    e = trained_models["ensemble"]
+    assert set(e.components) == {"lgbm", "iforest"}
+    X = feature_frame[FEATURES]
+    s = e.score(X)
+    assert ((s >= 0) & (s <= 1)).all()
+    train = (feature_frame.period == "train").to_numpy()
+    lg = trained_models["lgbm"].score(X)
+    ref = np.sort(lg[train])
+    assert (s >= np.searchsorted(ref, lg, side="right") / len(ref) - 1e-12).all()

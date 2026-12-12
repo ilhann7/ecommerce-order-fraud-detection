@@ -29,11 +29,11 @@ def test_scorer_matches_offline(built, trained_models):
     s = Scorer(trained_models, (r for r in built.iloc[:split].to_dict("records")))
     live = [s.score(decode_order(encode_order(r))) for r in built.iloc[split:].to_dict("records")]
     X = feats.iloc[split:][FEATURES]
-    for k in ("rule", "iforest", "lgbm"):
+    for k in ("rule", "iforest", "lgbm", "ensemble"):
         np.testing.assert_allclose([x[k] for x in live], trained_models[k].score(X), atol=1e-9)
     assert live[0]["order_id"] == built.iloc[split].order_id
     assert pd.Timestamp(live[0]["ts"]) == built.iloc[split].ts
-    assert set(live[0]) == {"order_id", "ts", "rule", "iforest", "lgbm", "_label"}
+    assert set(live[0]) == {"order_id", "ts", "rule", "iforest", "lgbm", "ensemble", "_label"}
 
 
 def test_scorer_skips_out_of_order(built, trained_models):

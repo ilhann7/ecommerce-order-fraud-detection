@@ -6,6 +6,7 @@ import pandas as pd
 import streamlit as st
 from confluent_kafka import Consumer
 
+from fraud_orders.models import MODEL_NAMES
 from fraud_orders.stream.live import flatten_scores, live_summary
 
 st.set_page_config(page_title="Canlı sipariş skorlama", layout="wide")
@@ -40,7 +41,8 @@ else:
 
     st.subheader("Son 50 sipariş")
     last = flat.sort_values(["ts", "order_id"]).tail(50).iloc[::-1]
-    st.dataframe(last[["ts", "order_id", "rule", "iforest", "lgbm", "scenario"]], use_container_width=True, hide_index=True)
+    cols = ["ts", "order_id", *[m for m in MODEL_NAMES if m in last.columns], "scenario"]
+    st.dataframe(last[cols], use_container_width=True, hide_index=True)
 
     left, right = st.columns(2)
     left.subheader(f"Günlük top-{int(k)}'da yakalanan fraud")
