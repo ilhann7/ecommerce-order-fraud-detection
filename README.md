@@ -22,7 +22,10 @@ testin ikinci fazında nasıl yakalandığını ve meşru aykırı siparişlerde
 - **Sentetik alanlar:** hesap açılış tarihi, cihaz ve kart kimlikleri tohumlu olarak uydurulur; gerçek davranış değildir.
 - **Para birimi BRL**, dönüşüm yapılmaz.
 - **Soğuk başlangıç ürünleri:** test dönemindeki kalemlerin yaklaşık yarısı eğitimde hiç görülmemiş ürünlerdir.
-  Bunların referans fiyatı tasarım gereği kategori medyanıdır; bu, aşağıdaki kural motoru bulgusunun nedenidir.
+  Bunların referans fiyatı, ürünün ilk görüldüğü siparişteki fiyattır (geçmişten gelir, geleceğe bakmaz). İlk sürümde
+  kategori medyanı kullanılıyordu; ucuz ürünler kategori medyanının çok altında kaldığı için kural motoru her gün
+  ~9 normal siparişte yanlış alarm veriyor ve fiyat anomalilerinin yalnızca %47'sini yakalıyordu. Kategori medyanı
+  artık yalnızca hiç görülmemiş ürünler için kullanılır.
 
 ## Senaryolar
 
@@ -76,29 +79,36 @@ kullanır; testler canlı skorların çevrimdışı skorlarla birebir aynı oldu
 
 ## Sonuçlar
 
-Günlük k = 10. Tüm tablolar `reports/results.md` içinde.
+Günlük k = 10. `Tavan`, günde k'dan az fraud olduğu için ulaşılabilecek en yüksek P@10'dur. Tüm tablolar
+`reports/results.md` içinde.
 
 | Faz | Model | P@10 | Tavan | Cihaz P@10 | PR-AUC |
 |---|---|---:|---:|---:|---:|
-| 1 | Kural | 0.336 | 0.513 | 0.291 | 0.486 |
-| 1 | Isolation Forest | 0.387 | 0.513 | 0.271 | 0.694 |
-| 1 | LightGBM | 0.507 | 0.513 | 0.380 | 0.956 |
-| 2 | Kural | 0.478 | 0.746 | 0.386 | 0.510 |
-| 2 | Isolation Forest | 0.595 | 0.746 | 0.408 | 0.750 |
-| 2 | LightGBM | 0.656 | 0.746 | 0.509 | 0.793 |
+| 1 | Kural | 0.467 | 0.553 | 0.420 | 0.699 |
+| 1 | Isolation Forest | 0.478 | 0.553 | 0.376 | 0.768 |
+| 1 | LightGBM | 0.553 | 0.553 | 0.447 | 1.000 |
+| 1 | Birleşik | 0.540 | 0.553 | 0.433 | 0.877 |
+| 2 | Kural | 0.588 | 0.727 | 0.497 | 0.580 |
+| 2 | Isolation Forest | 0.610 | 0.727 | 0.464 | 0.786 |
+| 2 | LightGBM | 0.667 | 0.727 | 0.526 | 0.887 |
+| 2 | Birleşik | 0.683 | 0.727 | 0.526 | 0.900 |
 
-Faz 2'de görülmemiş `card_testing` recall'ı: kural 0.000, Isolation Forest 0.728, LightGBM 0.000.
+**Birleşik model:** LightGBM ve Isolation Forest skorları eğitim dönemindeki dağılımlarına göre yüzdeliğe çevrilir,
+ikisinden yüksek olanı alınır. Bilinen senaryoları LightGBM, hiç görülmemiş olanları Isolation Forest yakalasın diye
+eklendi.
+
+Faz 2'de görülmemiş `card_testing` recall'ı: kural 0.000, Isolation Forest 0.727, LightGBM 0.060, birleşik 0.700.
 
 ### Bulgular
 
-LightGBM, eğitimde gördüğü senaryolarda tavana çok yakın çalışıyor (Faz 1 P@10 0.507 / tavan 0.513) ve
-meşru aykırı siparişlerde neredeyse hiç yanlış alarm üretmiyor. Bu, "LightGBM S2–S4'te öne çıkar"
-hipotezini destekliyor; yalnızca `bulk_resale`'de Isolation Forest biraz daha iyi. "S5'i Isolation Forest
-LightGBM'den daha iyi yakalar" hipotezi açıkça doğrulandı: eğitimde birden fazla kartı kısa sürede kullanan
-hiçbir sipariş olmadığı için LightGBM kart testini hiç yakalamıyor, etiketsiz Isolation Forest ise %73'ünü
-top-10'a taşıyor; bu da Faz 2'de LightGBM ile tavan arasındaki farkın büyük kısmını açıklıyor. "Kural S1'i
-yakalar" hipotezi ise doğrulanmadı (Faz 1 recall 0.47): eğitimde görülmemiş ürünlerin referansı kategori
-medyanı olduğundan ucuz ürünler `min_price_ratio < 0.3` kuralını her gün ~9 normal siparişte tetikliyor,
-eşitlikte tutara bakıldığı için de küçük tutarlı fiyat anomalileri günlük top-10'un dışında kalıyor. Kuralın
-`hn_bulk` siparişlerinin tamamını alarm olarak işaretlemesi ise beklendiği gibi kural motorunun yanlış alarm
-maliyetini gösteriyor.
+LightGBM eğitimde gördüğü senaryolarda tavana ulaşıyor (Faz 1 P@10 0.553 / tavan 0.553). Bu, "LightGBM S2–S4'te öne
+çıkar" hipotezini destekliyor; yalnızca `bulk_resale`'de Isolation Forest daha iyi. "S5'i Isolation Forest
+LightGBM'den daha iyi yakalar" hipotezi açıkça doğrulandı: eğitimde birden fazla kartı kısa sürede kullanan bir sipariş
+olmadığı için LightGBM kart testinin yalnızca %6'sını yakalıyor, etiketsiz Isolation Forest %73'ünü. Birleşik model bu
+iki gücü toplayarak Faz 2'de en yüksek P@10'u (0.683) veriyor; bedeli Faz 1'de küçük bir düşüş (0.553 → 0.540) ve meşru
+aykırı siparişlerde daha çok yanlış alarm (ör. `hn_traveler` %17 → %39). Doğrulama döneminde kart testi olmadığı için
+doğrulamaya bakılarak seçim yapılsa düz LightGBM seçilirdi; birleşik modelin değeri, bilinmeyen saldırıya karşı ne
+kadar yanlış alarm göze alındığına bağlı bir iş kararıdır. "Kural S1'i yakalar" hipotezi, referans fiyat düzeltmesinden
+sonra doğrulandı (Faz 1 recall 0.93); kuralın meşru toplu alımların tamamını alarm olarak işaretlemesi ise kural
+motorunun yanlış alarm maliyetini gösteriyor. Not: günde k'dan az fraud olduğundan top-10'daki boş yerler her zaman
+fraud olmayan siparişlerle dolar; meşru aykırı alarm oranları kısmen bu boş yerlerden kaynaklanır.
