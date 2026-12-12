@@ -24,7 +24,17 @@ def assign_periods(ts: pd.Series, config: SimConfig) -> pd.Series:
     return period
 
 
-def build_dataset(raw_dir: Path, config: SimConfig) -> pd.DataFrame:
+TEST_FRAUD_VARIANTS = ("default", "resampled", "camouflaged")
+
+
+def scenario_days(config: SimConfig, name: str, days: list[date]) -> list[date]:
+    windows = config.scenario_windows.get(name, [])
+    return [d for d in days if any(a <= d <= b for a, b in windows)]
+
+
+def build_dataset(raw_dir: Path, config: SimConfig, test_fraud: str = "default") -> pd.DataFrame:
+    if test_fraud not in TEST_FRAUD_VARIANTS:
+        raise ValueError(f"test_fraud {TEST_FRAUD_VARIANTS} değerlerinden biri olmalı: {test_fraud}")
     data = load_olist(raw_dir)
     rng = np.random.default_rng(config.seed)
     lo, hi = pd.Timestamp(config.start), pd.Timestamp(config.end) + pd.Timedelta(days=1)
@@ -35,15 +45,25 @@ def build_dataset(raw_dir: Path, config: SimConfig) -> pd.DataFrame:
 
     generated: list[dict] = []
     for name, fn in SCENARIOS.items():
-        windows = config.scenario_windows.get(name, [])
-        days = [d for d in all_days if any(a <= d <= b for a, b in windows)]
-        generated += fn(ctx, days, config.daily_rates[name])
+        generated += fn(ctx, scenario_days(config, name, all_days), config.daily_rates[name])
 
     normal_per_day = ctx.orders.groupby(ctx.orders.ts.dt.date).size()
     for day in all_days:
         rate = float(normal_per_day.get(day, 0)) * config.hn_share / len(HARD_NEGATIVES)
         for fn in HARD_NEGATIVES.values():
             generated += fn(ctx, [day], rate)
+
+    if test_fraud != "default":
+        test_start = config.periods["test1"][0]
+        cut = pd.Timestamp(test_start)
+        generated = [o for o in generated if not (o["is_fraud"] == 1 and pd.Timestamp(o["ts"]) >= cut)]
+        ctx.rng = np.random.default_rng(config.seed + 1)
+        if test_fraud == "camouflaged":
+            ctx.camouflage_share = lambda day: 1.0
+        test_days = [d for d in all_days if d >= test_start]
+        for name, fn in SCENARIOS.items():
+            generated += [o for o in fn(ctx, scenario_days(config, name, test_days), config.daily_rates[name])
+                          if pd.Timestamp(o["ts"]) >= cut]
 
     normal = ctx.orders.assign(is_fraud=0, scenario="normal", camouflaged=False)
     extra = pd.DataFrame(generated, columns=ORDER_COLUMNS + LABEL_COLUMNS)
