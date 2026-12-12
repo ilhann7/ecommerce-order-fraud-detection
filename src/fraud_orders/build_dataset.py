@@ -9,7 +9,7 @@ from fraud_orders.config import SimConfig, load_config
 from fraud_orders.olist import load_olist
 from fraud_orders.scenarios import HARD_NEGATIVES, ORDER_COLUMNS, SCENARIOS, prepare_context
 
-LABEL_COLUMNS = ["is_fraud", "scenario"]
+LABEL_COLUMNS = ["is_fraud", "scenario", "camouflaged"]
 
 
 def day_range(start: date, end: date) -> list[date]:
@@ -30,6 +30,7 @@ def build_dataset(raw_dir: Path, config: SimConfig) -> pd.DataFrame:
     lo, hi = pd.Timestamp(config.start), pd.Timestamp(config.end) + pd.Timedelta(days=1)
     orders = data.orders[(data.orders.ts >= lo) & (data.orders.ts < hi)].reset_index(drop=True)
     ctx = prepare_context(orders, data.zip_geo, config.periods["train"][1], rng)
+    ctx.camouflage_share = config.camouflage_share
     all_days = day_range(config.start, config.end)
 
     generated: list[dict] = []
@@ -44,13 +45,14 @@ def build_dataset(raw_dir: Path, config: SimConfig) -> pd.DataFrame:
         for fn in HARD_NEGATIVES.values():
             generated += fn(ctx, [day], rate)
 
-    normal = ctx.orders.assign(is_fraud=0, scenario="normal")
+    normal = ctx.orders.assign(is_fraud=0, scenario="normal", camouflaged=False)
     extra = pd.DataFrame(generated, columns=ORDER_COLUMNS + LABEL_COLUMNS)
     out = pd.concat([normal, extra], ignore_index=True)
     out["ts"] = pd.to_datetime(out.ts)
     out["account_created_at"] = pd.to_datetime(out.account_created_at)
     out["is_fraud"] = out.is_fraud.astype(int)
     out["is_voucher"] = out.is_voucher.astype(bool)
+    out["camouflaged"] = out.camouflaged.fillna(False).astype(bool)
     out["card_hash"] = out.card_hash.astype(object).where(out.card_hash.notna(), None)
     out["period"] = assign_periods(out.ts, config)
     out = out[out.period.notna()]

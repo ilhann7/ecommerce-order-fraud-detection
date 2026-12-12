@@ -14,7 +14,7 @@ FEATURES = [
     "cust_new_card", "cust_distinct_cards_1h", "device_distinct_accounts_7d", "device_distinct_ship_zips_7d",
     "device_voucher_orders_24h", "device_orders_10m", "max_sku_qty_24h",
 ]
-META_COLUMNS = ["order_id", "ts", "account_id", "device_id", "period", "is_fraud", "scenario"]
+META_COLUMNS = ["order_id", "ts", "account_id", "device_id", "period", "is_fraud", "scenario", "camouflaged"]
 
 NS = 10**9
 MIN10 = 600 * NS

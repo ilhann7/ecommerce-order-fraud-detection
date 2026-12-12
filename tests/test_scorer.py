@@ -14,6 +14,7 @@ def test_roundtrip(built):
     assert d["ts"] == o["ts"] and d["items"] == o["items"] and d["_label"]["scenario"] == o["scenario"]
     assert d["account_created_at"] == o["account_created_at"] and "period" not in d
     assert "is_fraud" not in d and d["_label"]["is_fraud"] == o["is_fraud"]
+    assert "camouflaged" not in d and d["_label"]["camouflaged"] == o["camouflaged"]
 
 
 def test_encode_is_plain_json_from_parquet(built, tmp_path):

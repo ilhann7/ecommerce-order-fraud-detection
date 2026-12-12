@@ -34,3 +34,12 @@ def test_cli_writes_parquet(olist_big_raw_dir, tmp_path, capsys):
     main(["--raw", str(olist_big_raw_dir), "--config", str(ROOT / "config/simulation.yaml"), "--out", str(out)])
     df = pd.read_parquet(out)
     assert len(df) > 0 and "card_testing" in capsys.readouterr().out
+
+
+def test_camouflage_grows_over_time(built):
+    assert built.camouflaged.dtype == bool
+    assert not built.loc[built.is_fraud == 0, "camouflaged"].any()
+    f = built[(built.is_fraud == 1) & (built.scenario != "card_testing")]
+    train = f[f.period == "train"].camouflaged.mean()
+    test = f[f.period.isin(["test1", "test2"])].camouflaged.mean()
+    assert 0 < train < test

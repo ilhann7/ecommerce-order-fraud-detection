@@ -28,6 +28,7 @@ class SimContext:
     accounts: pd.DataFrame
     catalog: pd.DataFrame
     zip_geo: pd.DataFrame
+    camouflage_share: Callable[[date], float] = field(default=lambda day: 0.0, repr=False)
     _counter: int = field(default=0, repr=False)
 
     def __post_init__(self):
@@ -48,6 +49,14 @@ class SimContext:
         self._zip_lat = self.zip_geo.lat.to_numpy(dtype=float)
         self._zip_lng = self.zip_geo.lng.to_numpy(dtype=float)
         self._zip_pos = {z: i for i, z in enumerate(self._zip_codes)}
+
+    def is_camouflaged(self, day: date) -> bool:
+        share = self.camouflage_share(day)
+        if share <= 0:
+            return False
+        if share >= 1:
+            return True
+        return bool(self.rng.random() < share)
 
     def next_id(self, prefix: str) -> str:
         self._counter += 1
@@ -164,7 +173,7 @@ def own_device(ctx: SimContext, acc: dict) -> str:
 
 def make_order(ctx: SimContext, prefix: str, ts: pd.Timestamp, acc: dict, *, device: str, card: str | None,
                payment_type: str, items: list[dict], scenario: str, is_fraud: int,
-               ship_zip: str | None = None) -> dict:
+               ship_zip: str | None = None, camouflaged: bool = False) -> dict:
     ship_zip = ship_zip or acc["home_zip"]
     ship_lat, ship_lng = ctx.zip_latlng(ship_zip)
     return {
@@ -173,7 +182,7 @@ def make_order(ctx: SimContext, prefix: str, ts: pd.Timestamp, acc: dict, *, dev
         "account_created_at": acc["account_created_at"], "device_id": device, "card_hash": card,
         "home_lat": float(acc["home_lat"]), "home_lng": float(acc["home_lng"]),
         "ship_zip": ship_zip, "ship_lat": ship_lat, "ship_lng": ship_lng,
-        "is_fraud": is_fraud, "scenario": scenario,
+        "is_fraud": is_fraud, "scenario": scenario, "camouflaged": camouflaged,
     }
 
 
@@ -200,12 +209,14 @@ def price_anomaly(ctx: SimContext, days: list[date], per_day: float) -> list[dic
             src = ctx.copy_source(day)
             if src is None:
                 continue
+            cam = ctx.is_camouflaged(day)
             items = [dict(i) for i in src["items"]]
             j = int(ctx.rng.integers(len(items)))
-            items[j]["unit_price"] = float(items[j]["ref_price"] * ctx.rng.uniform(0.02, 0.15))
+            ratio = ctx.rng.uniform(0.15, 0.45) if cam else ctx.rng.uniform(0.02, 0.15)
+            items[j]["unit_price"] = float(items[j]["ref_price"] * ratio)
             o = {k: src[k] for k in ORDER_COLUMNS}
             o.update(order_id=ctx.next_id("pa"), ts=ts_in_day(ctx.rng, day), items=items,
-                     is_fraud=1, scenario="price_anomaly")
+                     is_fraud=1, scenario="price_anomaly", camouflaged=cam)
             out.append(o)
     return out
 
@@ -219,31 +230,37 @@ def coupon_abuse(ctx: SimContext, days: list[date], per_day: float) -> list[dict
     starts_per_day = per_day / (COUPON_CLUSTER_DAYS * 2)
     for day in days:
         for _ in range(ctx.rng.poisson(starts_per_day)):
-            device = ctx.next_id("dv")
+            cam = ctx.is_camouflaged(day)
+            devices = [ctx.next_id("dv"), ctx.next_id("dv")] if cam else [ctx.next_id("dv")]
+            max_age = (10 if cam else 2) * DAY_SECONDS
             zip_code = ctx.random_zip()
             lat, lng = ctx.zip_latlng(zip_code)
+            n_orders = 0
             for d in range(COUPON_CLUSTER_DAYS):
                 cur = day + pd.Timedelta(days=d).to_pytimedelta()
                 if cur not in day_set:
                     continue
                 for _ in range(int(ctx.rng.integers(1, 4))):
+                    device = devices[n_orders % len(devices)]
+                    n_orders += 1
                     ts = ts_in_day(ctx.rng, cur)
-                    created = ts - pd.Timedelta(seconds=int(ctx.rng.integers(0, 2 * DAY_SECONDS)))
+                    created = ts - pd.Timedelta(seconds=int(ctx.rng.integers(0, max_age)))
                     acc = {"account_id": ctx.next_id("ac"), "account_created_at": created, "devices": [device],
                            "cards": [], "home_zip": zip_code, "home_lat": lat, "home_lng": lng}
                     new_accounts.append(acc)
                     out.append(make_order(ctx, "ca", ts, acc, device=device, card=None, payment_type="voucher",
-                                          items=ctx.random_basket(), scenario="coupon_abuse", is_fraud=1))
+                                          items=ctx.random_basket(), scenario="coupon_abuse", is_fraud=1,
+                                          camouflaged=cam))
     ctx.add_accounts(new_accounts)
     return out
 
 
-def takeover_items(ctx: SimContext, hist: list[dict]) -> list[dict] | None:
+def takeover_items(ctx: SimContext, hist: list[dict], multiplier: tuple[float, float] = (4, 6)) -> list[dict] | None:
     seen = {i["category"] for o in hist for i in o["items"]}
     pool = ctx.catalog[~ctx.catalog.category.isin(seen)]
     if pool.empty:
         return None
-    target = ctx.rng.uniform(4, 6) * float(np.mean([order_amount(o) for o in hist]))
+    target = ctx.rng.uniform(*multiplier) * float(np.mean([order_amount(o) for o in hist]))
     sized = pool[(pool.ref_price >= target / 3) & (pool.ref_price <= target)]
     pool = sized if not sized.empty else pool
     product = pool.iloc[int(ctx.rng.integers(len(pool)))].to_dict()
@@ -260,22 +277,26 @@ def account_takeover(ctx: SimContext, days: list[date], per_day: float) -> list[
             if acc_id is None:
                 continue
             acc = ctx.account(acc_id)
-            ship = ctx.far_zip(acc["home_lat"], acc["home_lng"], 300)
+            cam = ctx.is_camouflaged(day)
+            ship = ctx.far_zip(acc["home_lat"], acc["home_lng"], 100 if cam else 300)
             if ship is None:
                 continue
             device = ctx.next_id("dv")
+            hours = (9, 19) if cam else (1, 6)
+            multiplier = (1.5, 3) if cam else (4, 6)
             window = int(ctx.rng.integers(7, 15))
             for _ in range(int(ctx.rng.integers(1, 4))):
                 cur = day + pd.Timedelta(days=int(ctx.rng.integers(window))).to_pytimedelta()
                 if cur not in day_set:
                     continue
-                ts = ts_in_day(ctx.rng, cur, 3600, 6 * 3600)
-                items = takeover_items(ctx, ctx.history(acc_id, ts))
+                ts = ts_in_day(ctx.rng, cur, hours[0] * 3600, hours[1] * 3600)
+                items = takeover_items(ctx, ctx.history(acc_id, ts), multiplier)
                 if items is None:
                     continue
                 ptype, card = own_payment(ctx, acc)
                 out.append(make_order(ctx, "at", ts, acc, device=device, card=card, payment_type=ptype,
-                                      items=items, ship_zip=ship, scenario="account_takeover", is_fraud=1))
+                                      items=items, ship_zip=ship, scenario="account_takeover", is_fraud=1,
+                                      camouflaged=cam))
     return out
 
 
@@ -292,10 +313,12 @@ def bulk_resale(ctx: SimContext, days: list[date], per_day: float) -> list[dict]
             if acc_id is None:
                 continue
             acc = ctx.account(acc_id)
+            cam = ctx.is_camouflaged(day)
             product = ctx.catalog.iloc[int(ctx.rng.integers(len(ctx.catalog)))].to_dict()
-            price = product["ref_price"] * ctx.rng.uniform(0.6, 0.7)
-            total = int(ctx.rng.integers(15, 41))
-            qtys = [total] if ctx.rng.random() < 0.5 else split_qty(ctx.rng, total, int(ctx.rng.integers(3, 5)))
+            price = product["ref_price"] * (ctx.rng.uniform(0.75, 0.9) if cam else ctx.rng.uniform(0.6, 0.7))
+            total = int(ctx.rng.integers(8, 15)) if cam else int(ctx.rng.integers(15, 41))
+            parts = (2, 4) if cam else (3, 5)
+            qtys = [total] if ctx.rng.random() < 0.5 else split_qty(ctx.rng, total, int(ctx.rng.integers(*parts)))
             start = ts_in_day(ctx.rng, day, 0, 23 * 3600)
             offsets = np.sort(ctx.rng.integers(0, 3601, len(qtys)))
             offsets[0] = 0
@@ -305,7 +328,7 @@ def bulk_resale(ctx: SimContext, days: list[date], per_day: float) -> list[dict]
             for q, off in zip(qtys, offsets):
                 out.append(make_order(ctx, "br", start + pd.Timedelta(seconds=int(off)), acc, device=device,
                                       card=card, payment_type=ptype, items=[make_item(product, price, q)],
-                                      ship_zip=ship, scenario="bulk_resale", is_fraud=1))
+                                      ship_zip=ship, scenario="bulk_resale", is_fraud=1, camouflaged=cam))
     return out
 
 

@@ -27,3 +27,12 @@ def test_config_values():
 
 def test_haversine_sp_rio():
     assert haversine_km(-23.55, -46.63, -22.91, -43.17) == pytest.approx(357, abs=5)
+
+
+def test_camouflage_schedule():
+    c = load_config(ROOT / "config/simulation.yaml")
+    assert c.camouflage_share(c.start) == pytest.approx(0.05)
+    assert c.camouflage_share(c.end) == pytest.approx(0.5)
+    mid = c.camouflage_share(date(2017, 10, 31))
+    assert 0.05 < mid < 0.5
+    assert c.camouflage_share(date(2018, 6, 1)) > c.camouflage_share(date(2017, 6, 1))

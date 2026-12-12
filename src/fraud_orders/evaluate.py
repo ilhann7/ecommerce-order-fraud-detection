@@ -75,6 +75,13 @@ def _metrics(df: pd.DataFrame, score_col: str, k: int) -> dict[str, float]:
     }
     recalls = scenario_recall_at_k(df, score_col, k)
     row.update({f"recall_{s}": recalls[s] for s in FRAUD_SCENARIOS if s in recalls})
+    if "camouflaged" in df.columns:
+        flags = topk_flags(df, score_col, k)
+        fraud = df[(df.is_fraud == 1) & (df.scenario != "card_testing")]
+        cam = fraud.camouflaged.astype(bool)
+        if cam.any():
+            row["recall_camouflaged"] = float(flags[fraud.index[cam]].mean())
+            row["recall_plain"] = float(flags[fraud.index[~cam]].mean()) if (~cam).any() else float("nan")
     row.update({f"alarm_{s}": v for s, v in hard_negative_alarm_rate(df, score_col, k).items()})
     return row
 

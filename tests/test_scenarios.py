@@ -81,3 +81,54 @@ def test_order_ids_unique(ctx):
     ids = [o["order_id"] for name in sorted(SCENARIOS) for o in SCENARIOS[name](ctx, DAYS, 2)]
     assert len(ids) == len(set(ids))
     assert not set(ids) & set(ctx.orders.order_id)
+
+
+def camo(ctx):
+    ctx.camouflage_share = lambda day: 1.0
+    return ctx
+
+
+def test_default_not_camouflaged(ctx):
+    for name in sorted(SCENARIOS):
+        assert not any(o["camouflaged"] for o in SCENARIOS[name](ctx, DAYS, 2))
+
+
+def test_camouflaged_price_anomaly(ctx):
+    out = SCENARIOS["price_anomaly"](camo(ctx), DAYS, 1.5)
+    assert out and all(o["camouflaged"] for o in out)
+    for o in out:
+        r = min(i["unit_price"] / i["ref_price"] for i in o["items"])
+        assert 0.15 <= r <= 0.45
+
+
+def test_camouflaged_account_takeover(ctx):
+    out = SCENARIOS["account_takeover"](camo(ctx), DAYS, 2)
+    assert out and all(o["camouflaged"] for o in out)
+    for o in out:
+        acc, hist = account_and_prior_orders(ctx, o)
+        assert 9 <= o["ts"].hour <= 18
+        assert haversine_km(o["home_lat"], o["home_lng"], o["ship_lat"], o["ship_lng"]) > 100
+        assert o["device_id"] not in acc.devices
+        assert not {i["category"] for i in o["items"]} & prior_categories(hist)
+        assert order_amount(o) >= 1.5 * hist_amount_mean(hist)
+
+
+def test_camouflaged_bulk_resale(ctx):
+    df = pd.DataFrame(SCENARIOS["bulk_resale"](camo(ctx), DAYS, 1.5))
+    assert len(df) > 0 and df.camouflaged.all()
+    for _, g in df.groupby(["account_id", "ship_zip"]):
+        items = [i for its in g["items"] for i in its]
+        assert 8 <= sum(i["qty"] for i in items) <= 14
+        assert all(0.75 <= i["unit_price"] / i["ref_price"] <= 0.9 for i in items)
+        assert 1 <= len(g) <= 3
+
+
+def test_camouflaged_coupon_abuse(ctx):
+    df = pd.DataFrame(SCENARIOS["coupon_abuse"](camo(ctx), DAYS, 2))
+    assert len(df) > 0 and df.camouflaged.all() and (df.payment_type == "voucher").all()
+    assert ((df.ts - df.account_created_at).dt.days <= 10).all()
+    assert df.device_id.nunique() > df.ship_zip.nunique()
+
+
+def test_card_testing_never_camouflaged(ctx):
+    assert not any(o["camouflaged"] for o in SCENARIOS["card_testing"](camo(ctx), DAYS, 2))

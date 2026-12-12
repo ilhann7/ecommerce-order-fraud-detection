@@ -14,3 +14,4 @@ scenario_windows:
   card_testing:     [[2018-06-15, 2018-08-31]]
 daily_rates: {price_anomaly: 1.5, coupon_abuse: 2, account_takeover: 2, bulk_resale: 1.5, card_testing: 2}
 hn_share: 0.015
+camouflage: {start: 0.05, end: 0.5}

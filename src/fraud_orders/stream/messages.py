@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 
 TIME_FIELDS = ("ts", "account_created_at")
-LABEL_FIELDS = ("is_fraud", "scenario")
+LABEL_FIELDS = ("is_fraud", "scenario", "camouflaged")
 DROPPED_FIELDS = ("period",)
 
 

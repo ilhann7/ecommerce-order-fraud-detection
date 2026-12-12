@@ -54,6 +54,19 @@ def test_scenario_recall_and_hn_rate():
     assert set(r) == {"card_testing"} and set(h) == {"hn_traveler"}
 
 
+def test_camouflage_recall_split():
+    from fraud_orders.evaluate import _metrics
+    df = table([
+        ["a", "2018-05-01", "d1", 1, "price_anomaly", 9.0],
+        ["b", "2018-05-01", "d2", 1, "price_anomaly", 1.0],
+        ["c", "2018-05-01", "d3", 1, "bulk_resale", 8.0],
+        ["n", "2018-05-01", "d4", 0, "normal", 5.0],
+    ]).assign(camouflaged=[False, True, True, False])
+    m = _metrics(df, "s", 2)
+    assert m["recall_plain"] == 1.0 and m["recall_camouflaged"] == 0.5
+    assert "recall_camouflaged" not in _metrics(df.drop(columns="camouflaged"), "s", 2)
+
+
 def test_ties_broken_by_order_id():
     df = table([[f"o{i}", "2018-05-01", f"d{i}", int(i == 3), "x" if i == 3 else "normal", 1.0] for i in range(6)])
     shuffled = df.sample(frac=1, random_state=0)
