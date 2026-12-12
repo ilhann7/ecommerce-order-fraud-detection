@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -13,6 +14,50 @@ def write_olist(raw_dir: Path, orders, items, payments, customers, products, geo
     pd.DataFrame(products, columns=["product_id", "product_category_name"]).to_csv(raw_dir / "olist_products_dataset.csv", index=False)
     pd.DataFrame(geo, columns=["geolocation_zip_code_prefix", "geolocation_lat", "geolocation_lng", "geolocation_city", "geolocation_state"]).to_csv(raw_dir / "olist_geolocation_dataset.csv", index=False)
     return raw_dir
+
+
+ZIPS = [
+    (1001, -23.55, -46.63), (20010, -22.91, -43.17), (30110, -19.92, -43.94),
+    (40010, -12.97, -38.50), (50010, -8.05, -34.88), (60010, -3.73, -38.52),
+    (69005, -3.10, -60.02), (70040, -15.79, -47.88), (80010, -25.43, -49.27),
+    (90010, -30.03, -51.23), (13010, -22.90, -47.06), (11010, -23.96, -46.33),
+]
+CATEGORIES = ["moveis", "esporte", "beleza", "informatica", "brinquedos", "cama_mesa", "relogios", "utilidades"]
+
+
+def synthetic_olist(raw_dir: Path, n_accounts: int, mean_orders: float, seed: int,
+                    start="2017-01-01", end="2018-08-31", n_products=120):
+    rng = np.random.default_rng(seed)
+    t0 = pd.Timestamp(start).value // 10**9
+    t1 = pd.Timestamp(end + " 23:59:59").value // 10**9
+    products = [[f"p{j}", CATEGORIES[rng.integers(len(CATEGORIES))] if rng.random() > 0.03 else None]
+                for j in range(n_products)]
+    base = np.round(np.exp(rng.normal(4.0, 1.0, n_products)) + 5, 2)
+    orders, items, payments, customers = [], [], [], []
+    k = 0
+    for i in range(n_accounts):
+        z = ZIPS[rng.integers(len(ZIPS))][0]
+        n = 1 + rng.poisson(mean_orders - 1)
+        for _ in range(n):
+            oid, cid = f"o{k}", f"c{k}"
+            k += 1
+            ts = pd.Timestamp(int(rng.integers(t0, t1)), unit="s")
+            status = "canceled" if rng.random() < 0.03 else "delivered"
+            orders.append([oid, cid, status, ts.strftime("%Y-%m-%d %H:%M:%S")])
+            customers.append([cid, f"u{i}", z, "city", "SP"])
+            total, seq = 0.0, 1
+            for _ in range(1 + rng.binomial(2, 0.2)):
+                j = int(rng.integers(n_products))
+                price = float(np.round(base[j] * rng.uniform(0.9, 1.1), 2))
+                for _ in range(1 + rng.binomial(2, 0.1)):
+                    items.append([oid, seq, f"p{j}", "s1", price, 10.0])
+                    seq += 1
+                    total += price
+            r = rng.random()
+            ptype = "credit_card" if r < 0.7 else "boleto" if r < 0.9 else "voucher" if r < 0.97 else "debit_card"
+            payments.append([oid, 1, ptype, 1, round(total, 2)])
+    geo = [[z, lat + d, lng + d, "city", "SP"] for z, lat, lng in ZIPS for d in (-0.01, 0.0, 0.01)]
+    return write_olist(raw_dir, orders, items, payments, customers, products, geo)
 
 
 @pytest.fixture
@@ -48,3 +93,26 @@ def olist_raw_dir(tmp_path):
             [1001, -23.60, -46.70, "sao paulo", "SP"],
         ],
     )
+
+
+@pytest.fixture(scope="session")
+def small_olist(tmp_path_factory):
+    from fraud_orders.olist import load_olist
+    return load_olist(synthetic_olist(tmp_path_factory.mktemp("small") / "raw", 1000, 1.5, seed=1))
+
+
+@pytest.fixture(scope="session")
+def small_orders(small_olist):
+    return small_olist.orders
+
+
+@pytest.fixture(scope="session")
+def zip_geo(small_olist):
+    return small_olist.zip_geo
+
+
+@pytest.fixture(scope="session")
+def attached_orders(small_orders, zip_geo):
+    from fraud_orders.synth_attrs import attach_account_fields, build_accounts
+    rng = np.random.default_rng(0)
+    return attach_account_fields(small_orders, build_accounts(small_orders, zip_geo, rng), rng)
