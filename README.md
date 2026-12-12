@@ -41,6 +41,12 @@ testin ikinci fazında nasıl yakalandığını ve meşru aykırı siparişlerde
 | `hn_bulk` | meşru | ≥2 geçmiş siparişli hesap, referansın %70'inden 10–15 adet | her gün |
 | `hn_device_change` | meşru | Yeni cihaz, bilinen kategori ve tutar aralığı | her gün |
 
+**Kamuflaj:** S1–S4'ün siparişlerinin bir kısmı normal siparişlere benzeyen bir varyantla üretilir ve bu pay zamanla
+artar (2017-01'de %5, 2018-08'de %50; `config/simulation.yaml` → `camouflage`). Kamuflajlı varyantlar: fiyat
+referansın %15–45'i; ele geçirilmiş hesapta gündüz, >100 km teslimat, 1.5–3× tutar; toplu alımda 8–14 adet ve %75–90
+fiyat; kupon istismarında 10 güne kadar hesap yaşı ve iki cihaz. Dolandırıcıların zamanla uyum sağlamasını taklit eder:
+test, eğitimden daha zordur.
+
 Dönemler: eğitim 2017-01-01 – 2018-02-21, doğrulama 2018-03-01 – 04-23, test Faz 1 2018-05-01 – 06-14,
 test Faz 2 2018-06-15 – 08-31 (aralarda 7 günlük etiket gecikmesi boşlukları). Ayrıntılar
 `config/simulation.yaml` içinde.
@@ -58,6 +64,7 @@ python -m fraud_orders.build_dataset --raw data/raw --config config/simulation.y
 python -m fraud_orders.features --orders data/processed/orders.parquet --out data/processed/features.parquet
 python -m fraud_orders.train --features data/processed/features.parquet --out models/
 python -m fraud_orders.evaluate --features data/processed/features.parquet --models models/ --out reports/results.md
+python -m fraud_orders.robustness --raw data/raw --config config/simulation.yaml --models models/ --out reports/robustness.md
 ```
 
 Canlı demo (Docker gerekir; her komut ayrı terminalde):
@@ -84,31 +91,58 @@ Günlük k = 10. `Tavan`, günde k'dan az fraud olduğu için ulaşılabilecek e
 
 | Faz | Model | P@10 | Tavan | Cihaz P@10 | PR-AUC |
 |---|---|---:|---:|---:|---:|
-| 1 | Kural | 0.467 | 0.553 | 0.420 | 0.699 |
-| 1 | Isolation Forest | 0.478 | 0.553 | 0.376 | 0.768 |
-| 1 | LightGBM | 0.553 | 0.553 | 0.447 | 1.000 |
-| 1 | Birleşik | 0.540 | 0.553 | 0.433 | 0.877 |
-| 2 | Kural | 0.588 | 0.727 | 0.497 | 0.580 |
-| 2 | Isolation Forest | 0.610 | 0.727 | 0.464 | 0.786 |
-| 2 | LightGBM | 0.667 | 0.727 | 0.526 | 0.887 |
-| 2 | Birleşik | 0.683 | 0.727 | 0.526 | 0.900 |
+| 1 | Kural | 0.304 | 0.498 | 0.280 | 0.400 |
+| 1 | Isolation Forest | 0.402 | 0.498 | 0.320 | 0.628 |
+| 1 | LightGBM | 0.498 | 0.498 | 0.409 | 0.998 |
+| 1 | Birleşik | 0.482 | 0.498 | 0.407 | 0.802 |
+| 2 | Kural | 0.417 | 0.668 | 0.345 | 0.449 |
+| 2 | Isolation Forest | 0.542 | 0.668 | 0.404 | 0.724 |
+| 2 | LightGBM | 0.592 | 0.668 | 0.481 | 0.874 |
+| 2 | Birleşik | 0.628 | 0.668 | 0.491 | 0.856 |
 
 **Birleşik model:** LightGBM ve Isolation Forest skorları eğitim dönemindeki dağılımlarına göre yüzdeliğe çevrilir,
 ikisinden yüksek olanı alınır. Bilinen senaryoları LightGBM, hiç görülmemiş olanları Isolation Forest yakalasın diye
 eklendi.
 
-Faz 2'de görülmemiş `card_testing` recall'ı: kural 0.000, Isolation Forest 0.727, LightGBM 0.060, birleşik 0.700.
+Faz 2 recall'ları (kamuflajlı / kamuflajsız S1–S4 siparişleri; görülmemiş kart testi):
+
+| Model | Kamuflajlı | Kamuflajsız | Kart testi |
+|---|---:|---:|---:|
+| Kural | 0.399 | 0.872 | 0.000 |
+| Isolation Forest | 0.677 | 0.773 | 0.816 |
+| LightGBM | 0.955 | 0.961 | 0.023 |
+| Birleşik | 0.803 | 0.933 | 0.782 |
+
+### Sağlamlık testi
+
+`reports/robustness.md`: modeller değiştirilmeden test dönemindeki dolandırıcılık yeniden üretilir. **Kontrol**
+aynı kurallarla yeni çekiliştir; **kamuflajlı** sette test dönemindeki tüm S1–S4 siparişleri kamuflajlıdır.
+Değerler `P@10 / tavan` (1.0 = kusursuz) ve PR-AUC:
+
+| Faz | Model | Kontrol P@10/tavan | Kamuflajlı P@10/tavan | Kontrol PR-AUC | Kamuflajlı PR-AUC |
+|---|---|---:|---:|---:|---:|
+| 1 | Kural | 0.640 | 0.434 | 0.438 | 0.238 |
+| 1 | Isolation Forest | 0.770 | 0.755 | 0.568 | 0.501 |
+| 1 | LightGBM | 0.995 | 1.000 | 0.999 | 0.995 |
+| 1 | Birleşik | 0.959 | 0.972 | 0.770 | 0.684 |
+| 2 | Kural | 0.571 | 0.479 | 0.360 | 0.234 |
+| 2 | Isolation Forest | 0.824 | 0.787 | 0.746 | 0.671 |
+| 2 | LightGBM | 0.828 | 0.859 | 0.778 | 0.796 |
+| 2 | Birleşik | 0.941 | 0.924 | 0.844 | 0.782 |
 
 ### Bulgular
 
-LightGBM eğitimde gördüğü senaryolarda tavana ulaşıyor (Faz 1 P@10 0.553 / tavan 0.553). Bu, "LightGBM S2–S4'te öne
-çıkar" hipotezini destekliyor; yalnızca `bulk_resale`'de Isolation Forest daha iyi. "S5'i Isolation Forest
-LightGBM'den daha iyi yakalar" hipotezi açıkça doğrulandı: eğitimde birden fazla kartı kısa sürede kullanan bir sipariş
-olmadığı için LightGBM kart testinin yalnızca %6'sını yakalıyor, etiketsiz Isolation Forest %73'ünü. Birleşik model bu
-iki gücü toplayarak Faz 2'de en yüksek P@10'u (0.683) veriyor; bedeli Faz 1'de küçük bir düşüş (0.553 → 0.540) ve meşru
-aykırı siparişlerde daha çok yanlış alarm (ör. `hn_traveler` %17 → %39). Doğrulama döneminde kart testi olmadığı için
-doğrulamaya bakılarak seçim yapılsa düz LightGBM seçilirdi; birleşik modelin değeri, bilinmeyen saldırıya karşı ne
-kadar yanlış alarm göze alındığına bağlı bir iş kararıdır. "Kural S1'i yakalar" hipotezi, referans fiyat düzeltmesinden
-sonra doğrulandı (Faz 1 recall 0.93); kuralın meşru toplu alımların tamamını alarm olarak işaretlemesi ise kural
-motorunun yanlış alarm maliyetini gösteriyor. Not: günde k'dan az fraud olduğundan top-10'daki boş yerler her zaman
-fraud olmayan siparişlerle dolar; meşru aykırı alarm oranları kısmen bu boş yerlerden kaynaklanır.
+**Kural motoru kırılgandır.** Eşikleri senaryo tanımlarından türetildiği için dolandırıcı biraz değişince çöker:
+kamuflajlı siparişlerin yalnızca %40'ını yakalar (kamuflajsızların %87'si), ele geçirilmiş hesapta tümüyle kamuflajlı
+sette recall 0.14'e düşer, PR-AUC yarıya iner. **LightGBM eğitimde gördüğü her şeyi öğrenir:** kamuflajlı varyantlar
+eğitimde de (daha az) bulunduğu için, test tümüyle kamuflajlı olsa bile performansı düşmez. Ön deneyde kamuflaj eğitimde
+hiç yokken, kaydırılmış senaryolarda LightGBM PR-AUC'si 1.000'den 0.870'e inmişti; yani dayanıklılığın bir kısmı
+eğitimde benzer örnek görmüş olmaktan gelir. **Hiç görülmemiş saldırıyı LightGBM yakalayamaz** (kart testi %2);
+etiketsiz Isolation Forest %82'sini yakalar. **Birleşik model** ikisini toplayarak Faz 2'de en yüksek P@10'u (0.628 /
+tavan 0.668) verir; bedeli meşru aykırı siparişlerde daha çok yanlış alarmdır (ör. `hn_traveler` %14 → %32).
+
+**Sınırlama:** mutlak sayılar hâlâ yüksektir, çünkü kamuflajlı dolandırıcılık da üreticinin bıraktığı işaretleri (yeni
+cihaz, yeni kategori, referansın altında fiyat) taşır; gerçek dünyada bu kadar net ayrışma beklenmemelidir. Güvenilir
+olan, yöntemlerin birbirine göre davranışıdır: kuralın kırılganlığı, LightGBM'in görülmemiş saldırıdaki körlüğü ve
+birleşik modelin bu ikisi arasındaki dengesi. Günde k'dan az fraud olduğundan top-10'daki boş yerler her zaman fraud
+olmayan siparişlerle dolar; meşru aykırı alarm oranları kısmen bu boş yerlerden kaynaklanır.
