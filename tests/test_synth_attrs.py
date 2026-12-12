@@ -74,7 +74,18 @@ def test_ref_price_fallbacks():
     ])
     ref = RefPrices.fit(orders, date(2018, 2, 21))
     assert ref.lookup("new", "c", fallback=5.0) == 30.0
-    assert ref.lookup("new", "z", fallback=5.0) == 5.0
+    assert ref.lookup("new", "zz", fallback=5.0) == 5.0
+    assert ref.lookup("p9", "c", fallback=5.0) == 1000.0
+
+
+def test_ref_price_first_seen_for_unseen_in_train():
+    orders = _orders([
+        ("2017-03-01", "p1", "c", 10.0), ("2018-06-01", "p2", "c", 70.0),
+        ("2018-05-01", "p2", "c", 60.0), ("2018-07-01", "p2", "c", 90.0),
+    ])
+    ref = RefPrices.fit(orders, date(2018, 2, 21))
+    assert ref.lookup("p2", "c", fallback=5.0) == 60.0
+    assert ref.lookup("p1", "c", fallback=5.0) == 10.0
 
 
 def test_with_ref_prices():

@@ -67,22 +67,28 @@ def explode_items(orders: pd.DataFrame) -> pd.DataFrame:
 
 
 class RefPrices:
-    def __init__(self, by_product: dict[str, float], by_category: dict[str, float]):
+    def __init__(self, by_product: dict[str, float], by_category: dict[str, float],
+                 first_seen: dict[str, float] | None = None):
         self.by_product = by_product
         self.by_category = by_category
+        self.first_seen = first_seen or {}
 
     @classmethod
     def fit(cls, orders: pd.DataFrame, train_end: date) -> "RefPrices":
         train = orders[orders.ts < pd.Timestamp(train_end) + pd.Timedelta(days=1)]
         items = explode_items(train)
+        everything = explode_items(orders).sort_values("ts", kind="stable")
         return cls(
             items.groupby("product_id").unit_price.median().to_dict(),
             items.groupby("category").unit_price.median().to_dict(),
+            everything.drop_duplicates("product_id").set_index("product_id").unit_price.to_dict(),
         )
 
     def lookup(self, product_id: str, category: str, fallback: float) -> float:
         if product_id in self.by_product:
             return float(self.by_product[product_id])
+        if product_id in self.first_seen:
+            return float(self.first_seen[product_id])
         if category in self.by_category:
             return float(self.by_category[category])
         return float(fallback)
