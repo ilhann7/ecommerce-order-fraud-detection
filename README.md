@@ -1,55 +1,56 @@
 # E-ticaret Sipariş Dolandırıcılığı Tespiti
 
-Bir e-ticaret sitesine gelen siparişlerden hangilerinin dolandırıcılık olabileceğini tahmin etmeye çalışan bir proje.
-Üç farklı yöntemi yan yana koyup karşılaştırdım: elle yazılmış kurallar, Isolation Forest ve LightGBM. Bir de
-siparişlerin Kafka üzerinden canlı aktığı, her siparişe anında skor verilen küçük bir demo kurdum.
+Bu projede bir e-ticaret sitesine gelen siparişlerden hangilerinin dolandırıcılık olabileceği tahmin edilmeye
+çalışılmıştır. Üç farklı yöntem yan yana konup karşılaştırılmıştır: elle yazılmış kurallar, Isolation Forest ve
+LightGBM. Ayrıca siparişlerin Kafka üzerinden canlı aktığı, her siparişe anında skor verilen küçük bir demo kurulmuştur.
 
 ## Neden böyle bir proje?
 
-Dolandırıcılık projelerinin çoğu kredi kartı işlemleri üzerine. Ben sipariş tarafına bakmak istedim: sepet, ürün
-fiyatı, kupon, cihaz, teslimat adresi gibi şeyler. Sorun şu ki elimde etiketli gerçek dolandırıcılık verisi yoktu. O
-yüzden gerçek siparişlerin üstüne, kendi yazdığım kurallarla sahte dolandırıcılık siparişleri ekledim. Hangisinin
-sahte olduğunu bildiğim için de modelleri ölçebildim.
+Dolandırıcılık projelerinin çoğu kredi kartı işlemleri üzerine yapılmaktadır. Bu projede ise sipariş tarafına
+odaklanılmıştır: sepet, ürün fiyatı, kupon, cihaz, teslimat adresi gibi bilgiler. Ancak etiketli gerçek dolandırıcılık
+verisine erişilememiştir. Bu nedenle gerçek siparişlerin üzerine, kurallarla üretilen sahte dolandırıcılık siparişleri
+eklenmiştir. Hangi siparişin sahte olduğu bilindiği için modeller ölçülebilmiştir.
 
 ## Veri
 
-- Normal siparişler gerçek: Kaggle'daki [Olist Brazilian E-Commerce](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce)
-  veri seti (Brezilya, 2016–2018, yaklaşık 100 bin sipariş). Kullandığım tablolar: orders, order_items,
-  order_payments, customers, products, geolocation. CSV'leri `data/raw/` klasörüne koymanız yeterli, repoda yoklar.
-- Olist'te cihaz, kart ve hesap açılış tarihi bilgisi yok. Bunları sabit bir tohumla rastgele ama tutarlı şekilde
-  ben ürettim (hesapların %90'ı tek cihaz, kartla ödeyenlere 1–2 kart gibi).
-- Fiyatlar Brezilya reali (BRL), çevirmedim.
+- Normal siparişler gerçektir: Kaggle'daki [Olist Brazilian E-Commerce](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce)
+  veri seti kullanılmıştır (Brezilya, 2016–2018, yaklaşık 100 bin sipariş). Kullanılan tablolar: orders, order_items,
+  order_payments, customers, products, geolocation. CSV dosyalarının `data/raw/` klasörüne konması yeterlidir;
+  dosyalar repoda bulunmamaktadır.
+- Olist'te cihaz, kart ve hesap açılış tarihi bilgisi yoktur. Bu alanlar sabit bir tohumla rastgele ama tutarlı
+  şekilde üretilmiştir (hesapların %90'ı tek cihazlı, kartla ödeyenlere 1–2 kart gibi).
+- Fiyatlar Brezilya reali (BRL) cinsindendir, dönüştürülmemiştir.
 
-## Eklediğim dolandırıcılık türleri
+## Eklenen dolandırıcılık türleri
 
 | Tür | Ne oluyor |
 |---|---|
-| Fiyat anomalisi | Bir ürün normal fiyatının çok altında satın alınıyor (fiyat hatası istismarı gibi) |
-| Kupon istismarı | Aynı cihaz ve adresten art arda yeni hesaplar açılıp ilk siparişte kupon kullanılıyor |
-| Ele geçirilmiş hesap | Eski bir hesaba yeni bir cihazdan girilip uzak bir adrese, hesabın hiç almadığı türden pahalı bir şey sipariş ediliyor |
-| Toplu yeniden satış | Tek bir üründen indirimli fiyatla çok sayıda alınıyor, bazen birkaç siparişe bölünerek |
-| Kart testi | Birkaç dakika içinde her seferinde farklı bir kartla ucuz siparişler veriliyor |
+| Fiyat anomalisi | Bir ürün normal fiyatının çok altında satın alınır (fiyat hatası istismarı gibi) |
+| Kupon istismarı | Aynı cihaz ve adresten art arda yeni hesaplar açılıp ilk siparişte kupon kullanılır |
+| Ele geçirilmiş hesap | Eski bir hesaba yeni bir cihazdan girilip uzak bir adrese, hesabın hiç almadığı türden pahalı bir ürün sipariş edilir |
+| Toplu yeniden satış | Tek bir üründen indirimli fiyatla çok sayıda alınır, bazen birkaç siparişe bölünerek |
+| Kart testi | Birkaç dakika içinde her seferinde farklı bir kartla ucuz siparişler verilir |
 
-Kart testi bilerek sadece testin ikinci yarısında var. Modeller eğitimde bunu hiç görmüyor; amaç "daha önce hiç
-görülmemiş bir saldırıyı kim yakalar?" sorusuna bakmak.
+Kart testi bilerek yalnızca testin ikinci yarısına konmuştur. Modeller eğitimde bu türü hiç görmez; böylece "daha önce
+hiç görülmemiş bir saldırıyı hangi model yakalar?" sorusuna bakılmıştır.
 
-Bunların yanında dolandırıcılık olmayan ama tuhaf görünen siparişler de ekledim: tatildeyken uzak bir adrese sipariş
-veren biri, hediye gönderen biri, toplu alım yapan sadık bir müşteri, telefonunu değiştiren biri. Modeller bunlara
-boşuna alarm veriyor mu, ona da bakıyorum.
+Bunların yanında dolandırıcılık olmayan ama tuhaf görünen siparişler de eklenmiştir: tatildeyken uzak bir adrese
+sipariş veren, hediye gönderen, toplu alım yapan sadık bir müşteri ve telefonunu değiştiren biri. Modellerin bu
+siparişlere boşuna alarm verip vermediği de ölçülmüştür.
 
-Bir de dolandırıcıların zamanla daha dikkatli davrandığını varsaydım. Dolandırıcılık siparişlerinin bir kısmı normal
-siparişlere benzetiliyor: gündüz sipariş, daha yakın adres, daha makul fiyat ve adet. Bu oran 2017 başında %5,
-2018 sonunda %50. Yani test dönemi, eğitim döneminden daha zor.
+Ayrıca dolandırıcıların zamanla daha dikkatli davrandığı varsayılmıştır. Dolandırıcılık siparişlerinin bir kısmı
+normal siparişlere benzetilmiştir: gündüz sipariş, daha yakın adres, daha makul fiyat ve adet. Bu oran 2017 başında
+%5, 2018 sonunda %50'dir. Yani test dönemi, eğitim döneminden daha zordur.
 
-## Nasıl test ettim?
+## Nasıl test edildi?
 
-Veriyi zamana göre böldüm: 2017 başından 2018 Şubat'a kadar eğitim, 2018 Mart–Nisan doğrulama, 2018 Mayıs–Ağustos
-test. Test de ikiye ayrılıyor: Faz 1 (Mayıs–Haziran ortası) ve kart testinin de devreye girdiği Faz 2 (Haziran
+Veri zamana göre bölünmüştür: 2017 başından 2018 Şubat'a kadar eğitim, 2018 Mart–Nisan doğrulama, 2018 Mayıs–Ağustos
+test. Test de ikiye ayrılmıştır: Faz 1 (Mayıs–Haziran ortası) ve kart testinin de devreye girdiği Faz 2 (Haziran
 ortası–Ağustos).
 
-Ana ölçüm şu: her gün model en şüpheli bulduğu 10 siparişi seçiyor, ben de bunların kaçının gerçekten dolandırıcılık
-olduğuna bakıyorum (P@10). Bir dolandırıcılık ekibinin günde ancak sınırlı sayıda siparişi elle kontrol edebileceğini
-düşünerek böyle seçtim.
+Ana ölçüt şudur: her gün modelin en şüpheli bulduğu 10 sipariş seçilir ve bunların kaçının gerçekten dolandırıcılık
+olduğuna bakılır (P@10). Bir dolandırıcılık ekibinin günde ancak sınırlı sayıda siparişi elle kontrol edebileceği
+düşünülerek bu ölçüt seçilmiştir.
 
 ## Sonuçlar
 
@@ -64,45 +65,47 @@ düşünerek böyle seçtim.
 | 2 | LightGBM | 0.59 | 0.67 | 0.87 |
 | 2 | Birleşik | 0.63 | 0.67 | 0.86 |
 
-"Birleşik" dediğim, LightGBM ile Isolation Forest'ın skorlarını birleştiren model: ikisinden hangisi siparişi daha
-şüpheli buluyorsa onu alıyor. Detaylı tablolar `reports/results.md` içinde.
+"Birleşik" model, LightGBM ile Isolation Forest'ın skorlarını birleştirir: ikisinden hangisi siparişi daha şüpheli
+buluyorsa o skor alınır. Ayrıntılı tablolar `reports/results.md` dosyasındadır.
 
 ### Sayılar neden bu kadar düşük görünüyor?
 
-Kısaca: modeller kötü olduğu için değil, veri setinin kısıtlarından dolayı. P@10'un 0.5 civarında kalmasının sebepleri:
+Kısaca: bunun sebebi modellerin kötü olması değil, veri setinin kısıtlarıdır. P@10'un 0.5 civarında kalmasının
+sebepleri şunlardır:
 
-- **Günde çok az dolandırıcılık var.** Olist'te günde 200 civarı sipariş var, benim eklediğim dolandırıcılık ise günde
-  ortalama 5–7 tane. Listede 10 yer olsa da en fazla 5'i dolandırıcılık olabiliyor. Yani Faz 1'de mükemmel bir model
-  bile en fazla 0.50 alabilir. LightGBM'in 0.50'si aslında tavan.
-- **Müşterilerin neredeyse hepsi tek sipariş vermiş.** Olist'te hesapların sadece %3'ü birden fazla sipariş vermiş.
-  "Bu müşteri normalde ne alır, ne kadar harcar, hangi cihazı kullanır" gibi en işe yarar bilgiler çoğu siparişte
-  boş kalıyor.
-- **Cihaz ve kart bilgisi gerçek değil.** Gerçek bir sitede cihaz parmak izi, IP adresi, ödeme geçmişi gibi çok daha
-  zengin bilgiler olur. Burada bunları ben uydurdum, o yüzden sınırlılar.
-- **Gerçek dolandırıcılık etiketi yok.** Dolandırıcılık örneklerini kurallarla ürettim. Bu hem örnek sayısını az
-  tutuyor hem de gerçek dolandırıcıların yaratıcılığını yansıtmıyor.
-- **Test dönemindeki ürünlerin yarısı yeni.** Olist'te az satan çok fazla ürün var; test dönemindeki ürünlerin
-  yaklaşık yarısı eğitimde hiç görülmemiş. Bu da "bu fiyat normal mi?" karşılaştırmasını zorlaştırıyor.
+- **Günde çok az dolandırıcılık vardır.** Olist'te günde 200 civarı sipariş bulunur, eklenen dolandırıcılık ise günde
+  ortalama 5–7 tanedir. Listede 10 yer olsa da en fazla 5'i dolandırıcılık olabilir. Yani Faz 1'de kusursuz bir model
+  bile en fazla 0.50 alabilir; LightGBM'in 0.50'si aslında tavandır.
+- **Müşterilerin neredeyse hepsi tek sipariş vermiştir.** Olist'te hesapların yalnızca %3'ü birden fazla sipariş
+  vermiştir. "Bu müşteri normalde ne alır, ne kadar harcar, hangi cihazı kullanır" gibi en işe yarar bilgiler çoğu
+  siparişte boş kalır.
+- **Cihaz ve kart bilgisi gerçek değildir.** Gerçek bir sitede cihaz parmak izi, IP adresi, ödeme geçmişi gibi çok
+  daha zengin bilgiler bulunur. Bu projede bu alanlar üretilmiştir, bu yüzden sınırlıdır.
+- **Gerçek dolandırıcılık etiketi yoktur.** Dolandırıcılık örnekleri kurallarla üretilmiştir. Bu hem örnek sayısını
+  az tutar hem de gerçek dolandırıcıların yaratıcılığını yansıtmaz.
+- **Test dönemindeki ürünlerin yarısı yenidir.** Olist'te az satan çok sayıda ürün vardır; test dönemindeki ürünlerin
+  yaklaşık yarısı eğitimde hiç görülmemiştir. Bu durum "bu fiyat normal mi?" karşılaştırmasını zorlaştırır.
 
-Bunun bir de öbür yüzü var: LightGBM'in PR-AUC'sinin 1.00'e yakın çıkması da veri setinden kaynaklanıyor.
-Dolandırıcılığı kurallarla ürettiğim için model bu kuralların izini öğrenebiliyor. Gerçek hayatta bu kadar temiz bir
-ayrım beklemem. O yüzden sayıların kendisinden çok, yöntemlerin birbirine göre nasıl davrandığına bakmak daha doğru.
+Bunun bir de öbür yüzü vardır: LightGBM'in PR-AUC değerinin 1.00'e yakın çıkması da veri setinden kaynaklanır.
+Dolandırıcılık kurallarla üretildiği için model bu kuralların izini öğrenebilir. Gerçek hayatta bu kadar temiz bir
+ayrım beklenmemelidir. Bu nedenle sayıların kendisinden çok, yöntemlerin birbirine göre nasıl davrandığına bakmak daha
+doğrudur.
 
-### Ne öğrendim?
+### Bulgular
 
-- **Kurallar kırılgan.** Dolandırıcı biraz davranış değiştirince (gece yerine gündüz sipariş, biraz daha yakın adres)
-  kurallar körleşiyor. Normal siparişlere benzetilmiş dolandırıcılığın sadece %40'ını yakaladılar.
-- **LightGBM gördüğünü iyi öğreniyor ama görmediğini yakalayamıyor.** Eğitimde olan senaryolarda neredeyse kusursuz,
-  ama hiç görmediği kart testini sadece %2 oranında yakaladı.
-- **Isolation Forest etiket kullanmadığı için yeni saldırıyı fark edebiliyor** (kart testinin %82'si). Ama
-  dolandırıcılık olmayan tuhaf siparişlere de çok alarm veriyor.
-- **İkisini birleştirmek iyi bir orta yol.** Faz 2'de en iyi sonucu birleşik model verdi. Bedeli, tatildeki müşteri
-  ya da toplu alım yapan müşteri gibi masum ama tuhaf siparişlere daha fazla alarm vermesi.
+- **Kurallar kırılgandır.** Dolandırıcı davranışını biraz değiştirdiğinde (gece yerine gündüz sipariş, biraz daha
+  yakın adres) kurallar körleşir. Normal siparişlere benzetilmiş dolandırıcılığın yalnızca %40'ı yakalanmıştır.
+- **LightGBM gördüğünü iyi öğrenir ama görmediğini yakalayamaz.** Eğitimde bulunan senaryolarda neredeyse kusursuzdur,
+  ancak hiç görmediği kart testini yalnızca %2 oranında yakalamıştır.
+- **Isolation Forest etiket kullanmadığı için yeni saldırıyı fark edebilir** (kart testinin %82'si). Ancak
+  dolandırıcılık olmayan tuhaf siparişlere de çok alarm verir.
+- **İki modelin birleştirilmesi iyi bir orta yoldur.** Faz 2'de en iyi sonucu birleşik model vermiştir. Bedeli,
+  tatildeki müşteri ya da toplu alım yapan müşteri gibi masum ama tuhaf siparişlere daha fazla alarm vermesidir.
 
 ### Sağlamlık testi
 
-Modellerin sadece benim kurallarımı ezberleyip ezberlemediğini görmek için ayrı bir test yaptım: modellere dokunmadan
-test dönemindeki dolandırıcılığın tamamını normal siparişlere benzetilmiş haliyle yeniden ürettim.
+Modellerin yalnızca üretim kurallarını ezberleyip ezberlemediğini görmek için ayrı bir test yapılmıştır: modellere
+dokunulmadan, test dönemindeki dolandırıcılığın tamamı normal siparişlere benzetilmiş haliyle yeniden üretilmiştir.
 
 | Faz | Model | Normal test | Tamamen benzetilmiş test |
 |---|---|---:|---:|
@@ -111,10 +114,10 @@ test dönemindeki dolandırıcılığın tamamını normal siparişlere benzetil
 | 2 | Kurallar | 0.57 | 0.48 |
 | 2 | LightGBM | 0.83 | 0.86 |
 
-Değerler, P@10'un ulaşılabilecek en yüksek değere oranı (1.00 = kusursuz). Kurallar belirgin şekilde düşüyor, LightGBM
-düşmüyor. Ama dürüst olmak gerekirse LightGBM eğitimde de bu tür benzetilmiş örnekleri az da olsa gördüğü için ayakta
-kalıyor. Eğitimde hiç benzetilmiş örnek yokken denediğimde LightGBM'in PR-AUC'si 1.00'den 0.87'ye inmişti. Tüm
-tablolar `reports/robustness.md` içinde.
+Değerler, P@10'un ulaşılabilecek en yüksek değere oranıdır (1.00 = kusursuz). Kuralların başarısı belirgin şekilde
+düşerken LightGBM'inki düşmemektedir. Ancak LightGBM'in ayakta kalmasının bir sebebi, eğitimde de bu tür benzetilmiş
+örnekleri az da olsa görmüş olmasıdır. Eğitimde hiç benzetilmiş örnek bulunmayan bir denemede LightGBM'in PR-AUC değeri
+1.00'den 0.87'ye inmiştir. Tüm tablolar `reports/robustness.md` dosyasındadır.
 
 ## Çalıştırma
 
@@ -124,7 +127,7 @@ python -m venv .venv
 .venv\Scripts\python -m pytest -q
 ```
 
-Olist CSV'leri `data/raw/` altındayken:
+Olist CSV dosyaları `data/raw/` altındayken:
 
 ```powershell
 python -m fraud_orders.build_dataset --raw data/raw --config config/simulation.yaml --out data/processed/orders.parquet
@@ -134,7 +137,7 @@ python -m fraud_orders.evaluate --features data/processed/features.parquet --mod
 python -m fraud_orders.robustness --raw data/raw --config config/simulation.yaml --models models/ --out reports/robustness.md
 ```
 
-Canlı demo için Docker gerekiyor. Her komutu ayrı bir terminalde çalıştırın:
+Canlı demo için Docker gereklidir. Her komut ayrı bir terminalde çalıştırılmalıdır:
 
 ```powershell
 docker compose up -d
@@ -143,12 +146,12 @@ python -m fraud_orders.stream.producer --orders data/processed/orders.parquet --
 streamlit run dashboard/app.py
 ```
 
-Producer test dönemini hızlandırılmış şekilde (1 gün = 10 saniye) Kafka'ya gönderiyor, skorlayıcı her siparişe dört
-modelin skorunu veriyor, Streamlit paneli de bunları canlı gösteriyor. Demoyu baştan çalıştırmak isterseniz önce
-`docker compose down` ile Kafka'yı temizleyin; skorlayıcı zaman sırası geriye giden siparişleri atlıyor.
+Producer test dönemini hızlandırılmış şekilde (1 gün = 10 saniye) Kafka'ya gönderir, skorlayıcı her siparişe dört
+modelin skorunu verir, Streamlit paneli de bunları canlı gösterir. Demo baştan çalıştırılmak istenirse önce
+`docker compose down` ile Kafka temizlenmelidir; skorlayıcı zaman sırası geriye giden siparişleri atlar.
 
-Eğitimde ve canlı skorlamada özellikler aynı koddan hesaplanıyor, testler de canlı skorların çevrimdışı skorlarla
-birebir aynı çıktığını kontrol ediyor.
+Eğitimde ve canlı skorlamada özellikler aynı koddan hesaplanır; testler, canlı skorların çevrimdışı skorlarla birebir
+aynı çıktığını doğrular.
 
 ## Proje yapısı
 
