@@ -11,11 +11,23 @@ class Scorer:
         self.models = models
         self.state = FeatureState()
         self.warmed = 0
+        self.skipped = 0
+        self.last_key: tuple | None = None
         for order in warmup:
             self.state.update(order)
+            self.last_key = self._key(order)
             self.warmed += 1
 
-    def score(self, order: dict) -> dict:
+    @staticmethod
+    def _key(order: dict) -> tuple:
+        return pd.Timestamp(order["ts"]), str(order["order_id"])
+
+    def score(self, order: dict) -> dict | None:
+        key = self._key(order)
+        if self.last_key is not None and key <= self.last_key:
+            self.skipped += 1
+            return None
+        self.last_key = key
         features = self.state.process(order)
         X = pd.DataFrame([features], columns=FEATURES, dtype=float)
         out = {"order_id": order["order_id"], "ts": pd.Timestamp(order["ts"]).isoformat()}

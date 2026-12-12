@@ -34,3 +34,13 @@ def test_scorer_matches_offline(built, trained_models):
     assert live[0]["order_id"] == built.iloc[split].order_id
     assert pd.Timestamp(live[0]["ts"]) == built.iloc[split].ts
     assert set(live[0]) == {"order_id", "ts", "rule", "iforest", "lgbm", "_label"}
+
+
+def test_scorer_skips_out_of_order(built, trained_models):
+    records = built.iloc[:200].to_dict("records")
+    s = Scorer(trained_models, records[:100])
+    first = s.score(records[150])
+    assert first is not None
+    assert s.score(records[120]) is None
+    replay = Scorer(trained_models, records[:100])
+    assert replay.score(records[150]) == first

@@ -1,12 +1,12 @@
 import argparse
 import json
+import uuid
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
 
 from fraud_orders.stream.kafka_util import ensure_reachable
-
-WARMUP_END = pd.Timestamp("2018-05-01")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -16,7 +16,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--orders", type=Path, required=True)
     ap.add_argument("--in-topic", default="orders")
     ap.add_argument("--out-topic", default="scores")
-    ap.add_argument("--group", default="fraud-scorer")
+    ap.add_argument("--warmup-end", type=date.fromisoformat, default=date(2018, 5, 1))
     ap.add_argument("--connect-timeout", type=float, default=10.0)
     args = ap.parse_args(argv)
 
@@ -29,12 +29,12 @@ def main(argv: list[str] | None = None) -> None:
     from fraud_orders.stream.scorer import Scorer
 
     orders = pd.read_parquet(args.orders)
-    warmup = orders[orders.ts < WARMUP_END].sort_values(["ts", "order_id"], kind="stable")
+    warmup = orders[orders.ts < pd.Timestamp(args.warmup_end)].sort_values(["ts", "order_id"], kind="stable")
     scorer = Scorer(load_models(args.models), warmup.to_dict("records"))
     print(f"Isınma: {scorer.warmed} sipariş. Dinleniyor: {args.in_topic} -> {args.out_topic}")
 
-    consumer = Consumer({"bootstrap.servers": args.bootstrap, "group.id": args.group,
-                         "auto.offset.reset": "earliest", "enable.auto.commit": True})
+    consumer = Consumer({"bootstrap.servers": args.bootstrap, "group.id": f"fraud-scorer-{uuid.uuid4().hex[:8]}",
+                         "auto.offset.reset": "earliest", "enable.auto.commit": False})
     producer = Producer({"bootstrap.servers": args.bootstrap, "linger.ms": 5})
     consumer.subscribe([args.in_topic])
     n = 0
@@ -47,6 +47,10 @@ def main(argv: list[str] | None = None) -> None:
                 print(f"Kafka hatası: {msg.error()}")
                 continue
             result = scorer.score(decode_order(msg.value()))
+            if result is None:
+                if scorer.skipped % 500 == 1:
+                    print(f"Sıra dışı sipariş atlandı (toplam {scorer.skipped}); temiz tekrar için: docker compose down")
+                continue
             producer.produce(args.out_topic, key=msg.key(), value=json.dumps(result).encode("utf-8"))
             producer.poll(0)
             n += 1

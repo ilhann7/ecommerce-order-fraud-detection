@@ -66,6 +66,11 @@ python -m fraud_orders.stream.producer --orders data/processed/orders.parquet --
 streamlit run dashboard/app.py
 ```
 
+Skorlayıcı her başlatıldığında `orders` konusunu baştan okur ve durumunu `--warmup-end` (varsayılan 2018-05-01,
+producer'ın `--start` değeriyle aynı olmalı) öncesi siparişlerle ısıtır. Zaman sırası geriye giden siparişler
+(ör. producer'ı ikinci kez çalıştırmak) geleceğe bakmayı önlemek için atlanır. Demoyu temiz baştan çalıştırmak için
+önce `docker compose down` ile konuları silin.
+
 Özellikler tek bir kod yolundan (`FeatureState`) gelir: çevrimdışı tablo ve canlı skorlayıcı aynı sınıfı
 kullanır; testler canlı skorların çevrimdışı skorlarla birebir aynı olduğunu doğrular.
 
