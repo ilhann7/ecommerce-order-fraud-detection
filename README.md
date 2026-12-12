@@ -2,7 +2,8 @@
 
 Bu projede bir e-ticaret sitesine gelen siparişlerden hangilerinin dolandırıcılık olabileceği tahmin edilmeye
 çalışılmıştır. Üç farklı yöntem yan yana konup karşılaştırılmıştır: elle yazılmış kurallar, Isolation Forest ve
-LightGBM. Ayrıca siparişlerin Kafka üzerinden canlı aktığı, her siparişe anında skor verilen küçük bir demo kurulmuştur.
+LightGBM. Sonuçlar grafiklerle birlikte `notebooks/analiz.ipynb` notebook'unda incelenebilir. Ayrıca siparişlerin
+Kafka üzerinden canlı aktığı, her siparişe anında skor verilen küçük bir demo kurulmuştur.
 
 ## Neden böyle bir proje?
 
@@ -123,7 +124,7 @@ düşerken LightGBM'inki düşmemektedir. Ancak LightGBM'in ayakta kalmasının 
 
 ```powershell
 python -m venv .venv
-.venv\Scripts\pip install -e ".[dev]"
+.venv\Scripts\pip install -e ".[dev,notebook]"
 .venv\Scripts\python -m pytest -q
 ```
 
@@ -137,17 +138,24 @@ python -m fraud_orders.evaluate --features data/processed/features.parquet --mod
 python -m fraud_orders.robustness --raw data/raw --config config/simulation.yaml --models models/ --out reports/robustness.md
 ```
 
+Sonuçlar, grafikler, canlı skorlamanın çevrimdışı skorlarla karşılaştırılması ve sağlamlık testi notebook'ta toplanmıştır:
+
+```powershell
+.venv\Scripts\jupyter lab notebooks/analiz.ipynb
+```
+
+Notebook repoda çalıştırılmış haliyle bulunduğu için GitHub üzerinde de çıktılarıyla birlikte görüntülenebilir.
+
 Canlı demo için Docker gereklidir. Her komut ayrı bir terminalde çalıştırılmalıdır:
 
 ```powershell
 docker compose up -d
 python -m fraud_orders.stream.run_scorer --bootstrap localhost:9092 --models models/ --orders data/processed/orders.parquet
 python -m fraud_orders.stream.producer --orders data/processed/orders.parquet --bootstrap localhost:9092 --topic orders --start 2018-05-01 --end 2018-08-31 --seconds-per-day 10
-streamlit run dashboard/app.py
 ```
 
 Producer test dönemini hızlandırılmış şekilde (1 gün = 10 saniye) Kafka'ya gönderir, skorlayıcı her siparişe dört
-modelin skorunu verir, Streamlit paneli de bunları canlı gösterir. Demo baştan çalıştırılmak istenirse önce
+modelin skorunu `scores` konusuna yazar. Bu skorlar notebook'un son bölümünde okunup model bazında özetlenir. Demo baştan çalıştırılmak istenirse önce
 `docker compose down` ile Kafka temizlenmelidir; skorlayıcı zaman sırası geriye giden siparişleri atlar.
 
 Eğitimde ve canlı skorlamada özellikler aynı koddan hesaplanır; testler, canlı skorların çevrimdışı skorlarla birebir
@@ -158,7 +166,7 @@ aynı çıktığını doğrular.
 ```
 config/simulation.yaml   dönemler, senaryo oranları, tohum
 src/fraud_orders/        veri üretimi, özellikler, modeller, değerlendirme, canlı akış
-dashboard/app.py         Streamlit paneli
+notebooks/analiz.ipynb   sonuçların grafiklerle incelendiği notebook
 reports/                 sonuç tabloları
 tests/                   testler
 ```
