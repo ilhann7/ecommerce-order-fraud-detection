@@ -149,3 +149,15 @@ def olist_big_raw_dir(tmp_path_factory):
 def built(olist_big_raw_dir, cfg):
     from fraud_orders.build_dataset import build_dataset
     return build_dataset(olist_big_raw_dir, cfg)
+
+
+@pytest.fixture(scope="session")
+def feature_frame(built):
+    from fraud_orders.features import build_features
+    return build_features(built)
+
+
+@pytest.fixture(scope="session")
+def trained_models(feature_frame):
+    from fraud_orders.train import train_all
+    return train_all(feature_frame)
