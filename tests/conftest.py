@@ -129,3 +129,23 @@ def ctx(ctx_source):
     from datetime import date
     from fraud_orders.scenarios import prepare_context
     return prepare_context(ctx_source.orders, ctx_source.zip_geo, date(2018, 2, 21), np.random.default_rng(3))
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture(scope="session")
+def cfg():
+    from fraud_orders.config import load_config
+    return load_config(ROOT / "config/simulation.yaml")
+
+
+@pytest.fixture(scope="session")
+def olist_big_raw_dir(tmp_path_factory):
+    return synthetic_olist(tmp_path_factory.mktemp("big") / "raw", 300, 10, seed=4)
+
+
+@pytest.fixture(scope="session")
+def built(olist_big_raw_dir, cfg):
+    from fraud_orders.build_dataset import build_dataset
+    return build_dataset(olist_big_raw_dir, cfg)

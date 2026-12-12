@@ -178,6 +178,13 @@ def make_order(ctx: SimContext, prefix: str, ts: pd.Timestamp, acc: dict, *, dev
 
 
 def pick_unused(ctx: SimContext, candidates: np.ndarray, used: set) -> str | None:
+    if len(candidates) == 0:
+        return None
+    for _ in range(20):
+        a = candidates[ctx.rng.integers(len(candidates))]
+        if a not in used:
+            used.add(a)
+            return a
     free = [a for a in candidates if a not in used]
     if not free:
         return None
@@ -326,6 +333,87 @@ def card_testing(ctx: SimContext, days: list[date], per_day: float) -> list[dict
                                       items=[make_item(product, product["ref_price"], 1)],
                                       scenario="card_testing", is_fraud=1))
     return out
+
+
+def pick_any(ctx: SimContext, candidates: np.ndarray) -> str | None:
+    if len(candidates) == 0:
+        return None
+    return candidates[ctx.rng.integers(len(candidates))]
+
+
+def hn_traveler(ctx: SimContext, days: list[date], per_day: float) -> list[dict]:
+    out = []
+    for day in days:
+        for _ in range(ctx.rng.poisson(per_day)):
+            acc_id = pick_any(ctx, ctx.eligible_accounts(day, min_prior=1, min_age_days=30))
+            if acc_id is None:
+                continue
+            acc = ctx.account(acc_id)
+            ship = ctx.far_zip(acc["home_lat"], acc["home_lng"], 400)
+            if ship is None:
+                continue
+            night = ctx.rng.random() < 0.4
+            ts = ts_in_day(ctx.rng, day, 0, 6 * 3600) if night else ts_in_day(ctx.rng, day, 8 * 3600, 23 * 3600)
+            ptype, card = own_payment(ctx, acc)
+            out.append(make_order(ctx, "ht", ts, acc, device=own_device(ctx, acc), card=card, payment_type=ptype,
+                                  items=ctx.random_basket(), ship_zip=ship, scenario="hn_traveler", is_fraud=0))
+    return out
+
+
+def hn_gift(ctx: SimContext, days: list[date], per_day: float) -> list[dict]:
+    out = []
+    for day in days:
+        for _ in range(ctx.rng.poisson(per_day)):
+            acc_id = pick_any(ctx, ctx.eligible_accounts(day, min_prior=0, min_age_days=0))
+            if acc_id is None:
+                continue
+            acc = ctx.account(acc_id)
+            ptype, card = own_payment(ctx, acc)
+            out.append(make_order(ctx, "hg", ts_in_day(ctx.rng, day), acc, device=own_device(ctx, acc), card=card,
+                                  payment_type=ptype, items=ctx.random_basket(),
+                                  ship_zip=ctx.other_zip(acc["home_zip"]), scenario="hn_gift", is_fraud=0))
+    return out
+
+
+def hn_bulk(ctx: SimContext, days: list[date], per_day: float) -> list[dict]:
+    out = []
+    for day in days:
+        for _ in range(ctx.rng.poisson(per_day)):
+            acc_id = pick_any(ctx, ctx.eligible_accounts(day, min_prior=2, min_age_days=0))
+            if acc_id is None:
+                continue
+            acc = ctx.account(acc_id)
+            product = ctx.catalog.iloc[int(ctx.rng.integers(len(ctx.catalog)))].to_dict()
+            item = make_item(product, 0.7 * product["ref_price"], int(ctx.rng.integers(10, 16)))
+            ptype, card = own_payment(ctx, acc)
+            out.append(make_order(ctx, "hb", ts_in_day(ctx.rng, day), acc, device=own_device(ctx, acc), card=card,
+                                  payment_type=ptype, items=[item], scenario="hn_bulk", is_fraud=0))
+    return out
+
+
+def hn_device_change(ctx: SimContext, days: list[date], per_day: float) -> list[dict]:
+    out = []
+    for day in days:
+        for _ in range(ctx.rng.poisson(per_day)):
+            acc_id = pick_any(ctx, ctx.eligible_accounts(day, min_prior=1, min_age_days=0))
+            if acc_id is None:
+                continue
+            acc = ctx.account(acc_id)
+            ts = ts_in_day(ctx.rng, day)
+            hist = ctx.history(acc_id, ts)
+            items = [dict(i) for i in hist[int(ctx.rng.integers(len(hist)))]["items"]]
+            ptype, card = own_payment(ctx, acc)
+            out.append(make_order(ctx, "hd", ts, acc, device=ctx.next_id("dv"), card=card, payment_type=ptype,
+                                  items=items, scenario="hn_device_change", is_fraud=0))
+    return out
+
+
+HARD_NEGATIVES: dict[str, ScenarioFn] = {
+    "hn_traveler": hn_traveler,
+    "hn_gift": hn_gift,
+    "hn_bulk": hn_bulk,
+    "hn_device_change": hn_device_change,
+}
 
 
 SCENARIOS: dict[str, ScenarioFn] = {
