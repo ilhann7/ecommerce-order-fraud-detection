@@ -116,3 +116,16 @@ def attached_orders(small_orders, zip_geo):
     from fraud_orders.synth_attrs import attach_account_fields, build_accounts
     rng = np.random.default_rng(0)
     return attach_account_fields(small_orders, build_accounts(small_orders, zip_geo, rng), rng)
+
+
+@pytest.fixture(scope="session")
+def ctx_source(tmp_path_factory):
+    from fraud_orders.olist import load_olist
+    return load_olist(synthetic_olist(tmp_path_factory.mktemp("ctx") / "raw", 400, 6, seed=2))
+
+
+@pytest.fixture
+def ctx(ctx_source):
+    from datetime import date
+    from fraud_orders.scenarios import prepare_context
+    return prepare_context(ctx_source.orders, ctx_source.zip_geo, date(2018, 2, 21), np.random.default_rng(3))
